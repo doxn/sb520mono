@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+
+# 自动生成的思源实例化与扩格缓存
+build-cache/
+
+# 旧支线和临时验证产物
+fonts-520/
+fonts-sb520-review/
+
+# 构建日志
+*.log
