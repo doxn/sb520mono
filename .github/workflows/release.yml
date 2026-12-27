@@ -1,0 +1,73 @@
+name: Release fonts
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+      - 'v[0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build TTF fonts
+        run: python sb520.py
+
+      - name: Package archive
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="${GITHUB_REF_NAME#v}"
+          archive_name="Sb520Mono${version}-ttf.zip"
+          stage_dir="Sb520Mono${version}"
+
+          test "$(find fonts-sb520 -maxdepth 1 -name '*.ttf' | wc -l)" -eq 4
+
+          mkdir -p "dist/${stage_dir}"
+          cp fonts-sb520/*.ttf "dist/${stage_dir}/"
+          cp OFL.txt "dist/${stage_dir}/OFL.txt"
+
+          (
+            cd dist
+            zip -r -9 "${archive_name}" "${stage_dir}"
+          )
+
+          unzip -l "dist/${archive_name}"
+          echo "archive_name=${archive_name}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          archive="dist/${{ steps.package.outputs.archive_name }}"
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${archive}" --clobber
+          else
+            gh release create "${tag}" "${archive}" \
+              --title "Sb520 Mono ${version}" \
+              --generate-notes
+          fi
