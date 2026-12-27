@@ -721,6 +721,7 @@ def build_face(jb_name: str, style: str, fs_style: int, mac_style: int,
     hhea.lineGap = 0
 
     head = font["head"]
+    head.fontRevision = 1.002
     head.xMin = gx0
     head.xMax = gx1
     head.yMin = gy0
@@ -742,8 +743,14 @@ def build_face(jb_name: str, style: str, fs_style: int, mac_style: int,
     os2.usWinDescent = max(
         round(src_win_descent * JB_SCALE), sh_os2.usWinDescent
     )
-    # 合并后包含大量 1040 全角步进，不能把等宽半角格宽当作平均字宽。
-    os2.recalcAvgCharWidth(font)
+    # CJK 全角字形占多数，全量平均会接近 1040；代码字体按 ASCII 字符的
+    # 最终步进声明 xAvgCharWidth，避免 IDE 的 GDI/DBCS 兼容度量异常。
+    ascii_widths = [
+        hmtx.metrics[merged_cmap[cp]][0]
+        for cp in range(0x20, 0x7F)
+        if cp in merged_cmap
+    ]
+    os2.xAvgCharWidth = round(sum(ascii_widths) / len(ascii_widths))
     bmp_codepoints = [cp for cp in merged_cmap if cp <= 0xFFFF]
     os2.usFirstCharIndex = min(bmp_codepoints)
     os2.usLastCharIndex = (
@@ -788,9 +795,9 @@ def build_face(jb_name: str, style: str, fs_style: int, mac_style: int,
     set_name(0, JB_COPYRIGHT + "\n" + SH_COPYRIGHT)
     set_name(1, FAMILY)
     set_name(2, style)
-    set_name(3, f"1.000;{ps_name}")
+    set_name(3, f"1.002;{ps_name}")
     set_name(4, full_name)
-    set_name(5, "Version 1.000")
+    set_name(5, "Version 1.002")
     set_name(6, ps_name)
     set_name(13, LICENSE_TEXT)
     set_name(14, "https://openfontlicense.org/")
@@ -983,12 +990,13 @@ def verify(path: Path, jb_src: Path, style: str, fs_style: int,
     )
     assert f["OS/2"].usLastCharIndex == expected_last
 
-    positive_widths = [adv for adv, _ in hmtx.values() if adv > 0]
-    expected_avg = round(sum(positive_widths) / len(positive_widths))
-    assert abs(f["OS/2"].xAvgCharWidth - expected_avg) <= 1, (
-        f["OS/2"].xAvgCharWidth, expected_avg
-    )
-    assert f["OS/2"].xAvgCharWidth > TARGET_CELL
+    ascii_widths = [
+        hmtx[cmap[cp]][0]
+        for cp in range(0x20, 0x7F)
+        if cp in cmap
+    ]
+    expected_avg = round(sum(ascii_widths) / len(ascii_widths))
+    assert f["OS/2"].xAvgCharWidth == expected_avg == TARGET_CELL
 
     # maxp 极值与分解后的简单字形一致。
     max_points = max_contours = 0
